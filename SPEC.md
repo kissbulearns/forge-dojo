@@ -1,6 +1,6 @@
 # Forge Dojo — system specification
 
-Version 0.2 · an AI adoption course you do, not read.
+Version 0.3 · an AI adoption course you do, not read.
 
 ## 1. Purpose
 
@@ -13,8 +13,8 @@ Every exercise is one page with the same loop:
 
 1. **Mission** — a concrete outcome to produce (an answer, a page, a script, a small tool).
 2. **Prompt** — the learner writes the prompt. Nothing is pre-filled.
-3. **Coach** — a cheap model call reviews the *prompt* (not the answer) and says what is strong,
-   what is missing and what to try. The learner improves it.
+3. **Coach** — a cheap model call reviews the *prompt* (not the answer) on the same five-part rubric
+   in every exercise and says what to try. The learner improves it.
 4. **Run** — the prompt is executed by the main model. The result appears on the page: text, a
    rendered page or game, a script and its output, or an agent's step-by-step work.
 5. **Verify** — automatic checks plus the learner's own test of the result. Stars are awarded for
@@ -63,6 +63,24 @@ previous level are passed (an admin can open everything).
 - T2. At first sign-in the learner is asked to choose optional tracks (an empty choice is allowed).
   **My tracks** lets them change the choice at any time; progress on hidden exercises is kept.
 - T3. Exercises of tracks the learner cannot see are refused by the server, not only hidden in the UI.
+- T4. The administrator can rename a track (title shown everywhere it appears).
+
+### 3.2 Prompt rubric
+
+Every prompt, in every exercise, is scored on the same five parts, 0–20 each in steps of 5; the
+score is their sum (80+ = ready). The exercise's mission and criteria only decide what each part
+requires there (e.g. a word limit in the mission means "Output shape" needs that limit).
+
+| Part | Asks |
+|---|---|
+| Goal | The task is clear: what the AI should produce, and why. |
+| Reader and context | Who the result is for and what they know, plus the background or material the AI needs. |
+| Output shape | Format and length. |
+| Limits and examples | Must / must not, scope, tone; an example or analogy where it helps. |
+| Check | How the AI should check its work or flag doubts, or when the job is done. |
+
+The page shows the five parts as bars with a short note each. Whether the *result* meets the mission
+is judged separately (§5.2, Verify). Demo mode uses keyword rules on the same five parts.
 
 Exercise kinds:
 
@@ -98,7 +116,9 @@ Forge Dojo server — one Node.js process, one bundled file (dist/dojo.cjs)
 - Node.js 20+. Nothing is installed at run time; the release zip needs only `node`.
 - State is files: `users.json`, `settings.json`, `progress/<user>.json`, `attempts/<user>/<exercise>.jsonl`,
   `usage.jsonl`, `work/<user>/<exercise>/` (uploads and produced files), `outbox/` (demo-mode mail),
-  `pg/names.json` (learner → role/schema name) and `pg-key` (key for learner database passwords).
+  `pg/names.json` (learner → role/schema name) and `pg-key` (key for learner database passwords),
+  `course/pack.json` (the administrator's edits and added exercises, domain text, track names) and
+  `course/practice.json` (the administrator's own practice data).
 - The browser bundle includes Pyodide with pandas, numpy and openpyxl (`/pyodide/`, about 23 MB), served by the course itself.
 - **"Power of Forge"**: the model client, service-principal sign-in, streaming, retry, the tool-calling
   agent loop pattern, the read-only Salesforce adapter with its SOQL guard, and redaction are taken
@@ -122,7 +142,7 @@ Forge Dojo server — one Node.js process, one bundled file (dist/dojo.cjs)
 - F10. Course map with levels, per-exercise state (locked, open, passed, stars) and overall progress.
 - F11. Exercise page: mission, why it matters, success criteria, materials, progressive hints, prompt
   editor with character count, coach panel, result panel, verification panel, previous/next.
-- F12. Coach returns a 0–100 score, strengths, gaps and at most three suggestions. It never writes the
+- F12. Coach returns the five rubric parts (§3.2), their sum, a verdict and at most three suggestions. It never writes the
   full prompt for the learner. Identical prompt → cached result, no second charge.
 - F13. Run streams the result. The learner's prompt and the last result are kept so a page reload loses nothing.
 - F14. Generated pages are served from `/play/<exercise>` with a Content-Security-Policy `sandbox`
@@ -186,6 +206,19 @@ Forge Dojo server — one Node.js process, one bundled file (dist/dojo.cjs)
 - F61. Learners: progress, stars, tokens, last seen; open one to read their attempts; disable; reset; personal daily cap.
 - F62. Settings changed at run time: pause AI, caps, open all levels, leaderboard on/off, announcement banner, track modes, database limits.
 - F63. Enable or disable single exercises.
+- F64. **Course editor.** Edit any built-in exercise (only the changed fields are stored; "back to the
+  original" removes them), add exercises, copy one as new, delete added ones. Every save is validated:
+  id, level 1–5, kind, track (SQL only on the postgres track), lengths, list sizes, check patterns
+  must be valid regular expressions. A stored edit that no longer validates falls back to the
+  built-in version instead of breaking the course.
+- F65. **Domain description** (up to 2,000 characters) replaces the built-in "Salesforce Sales Cloud"
+  wording for the coach, the runner, CRM pages and agents, and is added as team context on the Excel
+  and PostgreSQL tracks.
+- F66. **Own practice data.** The administrator uploads a JSON file of objects, fields and made-up rows
+  (§README "Make it your own"); the built-in SOQL engine then serves those objects, including custom
+  `__c` fields and `__r` relationships and dates relative to today. Checked on upload (names, types,
+  lookups point to existing rows, limits). With a real training org it only describes the objects.
+- F67. **Export / import** the whole course pack as JSON (import validates every exercise and replaces the pack).
 
 ## 6. Cost control
 
@@ -263,8 +296,11 @@ optionally, `SF_TRAINING_*` and `PG_TRAINING_*`. See `dojo.config.example.json` 
 - Two learners can each create a table `customer` without error, cannot see each other's, and a
   second `customer` from the same learner becomes `customer_2`. A run over a limit is rolled back.
 - A browser Python script cannot reach the network.
+- Every coach result has the same five parts; the score is their sum.
+- An administrator can change a mission's text and criteria, add an exercise, and point CRM missions
+  at their own objects, without changing code; learners see the change immediately.
 
-## 12. Not in version 0.2
+## 12. Not in version 0.3
 
 Single sign-on (Kerberos/NTLM without typing a password), certificates of completion, team
-competitions, authoring exercises in the UI (they are a TypeScript file), server-side voice.
+competitions, server-side voice.

@@ -1,9 +1,12 @@
-import { EXERCISES } from '../course/exercises';
+import type { RubricPart } from '../course/rubric';
 import type { Exercise } from '../course/types';
 import { appendLine, readLines, Store } from './store';
 
 export interface CoachResult {
+  /** Sum of the five rubric parts. */
   score: number;
+  /** The same five parts for every exercise (see course/rubric.ts). Missing in results saved before the rubric. */
+  parts?: RubricPart[];
   verdict: string;
   strengths: string[];
   gaps: string[];
@@ -116,7 +119,7 @@ export class Progress {
   }
 
   /** Passes and stars over the given exercises (all exercises when not given). */
-  summary(user: string, list: Exercise[] = EXERCISES): { passed: number; stars: number; byLevel: Record<number, number> } {
+  summary(user: string, list: Exercise[]): { passed: number; stars: number; byLevel: Record<number, number> } {
     const all = this.all(user);
     const byLevel: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
     let passed = 0;

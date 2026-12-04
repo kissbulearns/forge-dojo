@@ -1,5 +1,6 @@
 import { $, $$, api, attempt, csv, download, esc, kindOf, md, S, setFuel, stars, streamApi, toast, TRACK_CHIP } from './core';
 import { b64, runPython, stopPython } from './py';
+import { PART_MAX, RUBRIC } from '../course/rubric';
 
 interface View {
   id: string;
@@ -399,13 +400,23 @@ function renderCoach(c: any): void {
     <div class="coach">
       <div class="score ${tone}" style="--p:${c.score}"><b>${c.score}</b><small>/100</small></div>
       <div class="coach-body"><p class="verdict">${esc(c.verdict)}</p>
+        ${c.parts?.length ? rubricHtml(c.parts) : ''}
         <div class="coach-cols">
-          ${c.strengths?.length ? `<div><h4>✅ Strong</h4><ul>${c.strengths.map((s: string) => `<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
-          ${c.gaps?.length ? `<div><h4>🧩 Missing</h4><ul>${c.gaps.map((s: string) => `<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
-          ${c.suggestions?.length ? `<div><h4>👉 Try</h4><ul>${c.suggestions.map((s: string) => `<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
+          ${!c.parts?.length && c.strengths?.length ? `<div><h4>✅ Strong</h4><ul>${c.strengths.map((s: string) => `<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
+          ${!c.parts?.length && c.gaps?.length ? `<div><h4>🧩 Missing</h4><ul>${c.gaps.map((s: string) => `<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
+          ${c.suggestions?.length ? `<div><h4>👉 Try next</h4><ul>${c.suggestions.map((s: string) => `<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
         </div>
       </div>
     </div>`;
+}
+
+/** The five parts every prompt is scored on, the same in every exercise. */
+function rubricHtml(parts: Array<{ key: string; score: number; note: string }>): string {
+  return `<ul class="rubric" title="Every prompt is scored on the same five parts, 20 points each">${RUBRIC.map((r) => {
+    const p = parts.find((x) => x.key === r.key);
+    const n = p?.score ?? 0;
+    return `<li class="${n >= PART_MAX ? 'full' : n > 0 ? 'half' : 'none'}"><span class="r-label" title="${esc(r.ask)}">${r.icon} ${esc(r.label)}</span><span class="r-bar"><i style="width:${(n / PART_MAX) * 100}%"></i></span><b>${n}</b><span class="r-note">${esc(p?.note ?? '')}</span></li>`;
+  }).join('')}</ul>`;
 }
 
 // ───────────── run ─────────────

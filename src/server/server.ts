@@ -2,7 +2,6 @@ import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as https from 'node:https';
 import * as path from 'node:path';
-import { EXERCISES, byId } from '../course/exercises';
 import { LEVELS, trackOf, TRACKS, type Exercise } from '../course/types';
 import { aiStatus, coach, Crm, Ctx, FileInfo, judge, listWs, runAgent, runOnce, wsPath } from './ai';
 import { Auth, Profile, Role, WindowsVerifier } from './auth';
@@ -10,14 +9,16 @@ import { Budget, BudgetError, Settings, today } from './budget';
 import { evaluate } from './checks';
 import type { DojoConfig } from './config';
 import { sendSmtp, toCsv, writeOutbox } from './mail';
-import { PracticeOrg, schemaText, stripAttributes } from './practice';
+import { buildPracticeData, PracticeOrg, schemaText, stripAttributes } from './practice';
+import { parsePracticeFile, PracticeFileError, PracticeFileSummary, PRACTICE_TEMPLATE } from './custom-practice';
 import { ExState, LastRun, needed, Progress, starsFor } from './progress';
 import { runPython } from './python';
 import { redact } from './redact';
 import { DEFAULT_DB_LIMITS, DbLimits, sharedSchemaText, TrainingDb, dbText } from './postgres';
 import { checkSoql, connectionMode, sfQuery } from './salesforce';
 import { SAMPLE_FILES, writeSamples } from './samples';
-import { appendLine, readLines, Store } from './store';
+import { appendLine, readLines, Store, writeJsonAtomic } from './store';
+import { Course, CourseError, DEFAULT_DOMAIN } from './course';
 import { CHOOSABLE, learnerTracks, needsTrackChoice, trackInfo, TrackInfo, visibleExercises } from './tracks';
 import { previewCsv, previewXlsx } from './xlsx';
 
@@ -56,7 +57,12 @@ export class DojoServer {
   readonly auth: Auth;
   readonly budget: Budget;
   readonly progress: Progress;
-  readonly practice = new PracticeOrg();
+  readonly course: Course;
+  /** The built-in Sales Cloud sample: also feeds the Excel workbooks and the PostgreSQL shared schema. */
+  private readonly builtinData = buildPracticeData();
+  /** What SOQL runs against: the admin's own practice data when uploaded, else the built-in sample. */
+  practice!: PracticeOrg;
+  private practiceInfo: { summary?: PracticeFileSummary; error?: string } = {};
   private readonly routes: { method: string; re: RegExp; admin: boolean; handler: Handler }[] = [];
   private readonly webDir: string;
   private readonly bridgeHits = new Map<string, number[]>();
@@ -75,10 +81,12 @@ export class DojoServer {
     this.auth = new Auth(store, cfg, opts.verifier);
     this.budget = new Budget(store, cfg);
     this.progress = new Progress(store);
+    this.course = new Course(store);
     this.webDir = opts.webDir ?? path.join(__dirname, 'web');
     this.tls = !!(cfg.tls?.pfx || (cfg.tls?.cert && cfg.tls?.key));
-    writeSamples(store.p('samples'), this.practice.data);
-    this.db = new TrainingDb(cfg, store, this.practice.data, () => this.dbLimits());
+    writeSamples(store.p('samples'), this.builtinData);
+    this.db = new TrainingDb(cfg, store, this.builtinData, () => this.dbLimits());
+    this.loadPractice();
     this.defineRoutes();
   }
 
@@ -96,13 +104,34 @@ export class DojoServer {
 
   // ───────────── helpers ─────────────
 
+  /** Loads the admin's practice data file (course/practice.json), falling back to the built-in sample. */
+  private loadPractice(): void {
+    const file = this.store.p('course', 'practice.json');
+    this.practiceInfo = {};
+    this.practice = new PracticeOrg(this.builtinData);
+    if (!fs.existsSync(file)) return;
+    try {
+      const { data, summary } = parsePracticeFile(JSON.parse(fs.readFileSync(file, 'utf8')));
+      this.practice = new PracticeOrg(data);
+      this.practiceInfo = { summary };
+    } catch (e) {
+      this.practiceInfo = { error: `Your practice data file could not be loaded, so the built-in sample is used: ${(e as Error).message}` };
+      console.error(this.practiceInfo.error);
+    }
+  }
+
+  private practiceStatus() {
+    return { custom: !!this.practiceInfo.summary, ...this.practiceInfo, used: this.cfg.salesforce.source === 'practice' || this.cfg.demo };
+  }
+
   crm(): Crm {
+    const custom = !!this.practiceInfo.summary;
     if (this.cfg.salesforce.source === 'org' && !this.cfg.demo) {
       const org = this.cfg.salesforce.orgs[0];
       return {
         label: `training org "${org}" via ${connectionMode(this.cfg, org)}`,
         maxRows: this.cfg.salesforce.maxRows,
-        schema: `${schemaText()}\n(These are the standard objects used in the course; the training org may have more fields.)`,
+        schema: custom ? `${schemaText(this.practice.schema)}\n(The objects the course administrator described; the training org may have more fields.)` : `${schemaText()}\n(These are the standard objects used in the course; the training org may have more fields.)`,
         query: async (soql) => {
           const r = await sfQuery(this.cfg, { org, soql });
           return { totalSize: r.totalSize, records: r.records };
@@ -110,9 +139,9 @@ export class DojoServer {
       };
     }
     return {
-      label: 'the practice org built into the course',
+      label: custom ? 'your practice org (made-up data in your own objects)' : 'the practice org built into the course',
       maxRows: this.cfg.salesforce.maxRows,
-      schema: schemaText(),
+      schema: schemaText(this.practice.schema),
       query: async (soql) => {
         const q = checkSoql(soql, this.cfg.salesforce.maxRows);
         const r = this.practice.query(q, this.cfg.salesforce.maxRows);
@@ -126,11 +155,11 @@ export class DojoServer {
   }
 
   tracks(): TrackInfo[] {
-    return trackInfo(this.budget.settings(), { postgres: this.db.configured });
+    return trackInfo(this.budget.settings(), { postgres: this.db.configured }, this.course.list(), (id) => this.course.trackText(id));
   }
 
   visible(profile: Profile): Exercise[] {
-    return visibleExercises(profile, this.budget.settings(), this.tracks());
+    return visibleExercises(profile, this.budget.settings(), this.tracks(), this.course.list());
   }
 
   /** "server", "browser" or "off": where generated Python runs. */
@@ -206,13 +235,13 @@ export class DojoServer {
   }
 
   private exercise(c: Ctx2): Exercise {
-    const ex = byId.get(c.params[0]);
+    const ex = this.course.get(c.params[0]);
     if (!ex) throw new HttpError(404, 'No such exercise.');
     const s = this.budget.settings();
     if (c.profile.role !== 'admin') {
       if (s.disabled.includes(ex.id)) throw new HttpError(403, 'This exercise is switched off by the course administrator.');
       const visible = this.visible(c.profile);
-      if (!visible.includes(ex)) throw new HttpError(403, trackOf(ex) === 'postgres' && !this.db.configured ? 'The PostgreSQL track is not set up on this server yet.' : `This exercise is in the ${TRACKS[trackOf(ex) as keyof typeof TRACKS]?.title ?? trackOf(ex)} track, which is not one of yours. Add the track under My tracks.`);
+      if (!visible.some((e) => e.id === ex.id)) throw new HttpError(403, trackOf(ex) === 'postgres' && !this.db.configured ? 'The PostgreSQL track is not set up on this server yet.' : `This exercise is in the ${TRACKS[trackOf(ex) as keyof typeof TRACKS]?.title ?? trackOf(ex)} track, which is not one of yours. Add the track under My tracks.`);
       if (!this.progress.unlockedLevels(c.profile.id, s.openAll, visible).includes(ex.level)) throw new HttpError(403, `Level ${ex.level} opens when you pass 70% of your level ${ex.level - 1} missions.`);
     }
     if (trackOf(ex) === 'postgres' && !this.db.configured) throw new HttpError(403, 'The PostgreSQL track needs the training database (PG_TRAINING_* in the secrets file).');
@@ -226,7 +255,8 @@ export class DojoServer {
 
   private exView(c: Ctx2, ex: Exercise) {
     const state = this.progress.get(c.profile.id, ex.id);
-    const list = this.visible(c.profile).includes(ex) ? this.visible(c.profile) : EXERCISES;
+    const mineList = this.visible(c.profile);
+    const list = mineList.some((e) => e.id === ex.id) ? mineList : this.course.list();
     const track = trackOf(ex);
     const outDir = this.store.p('work', c.profile.id, ex.id, 'out');
     const ws = ex.kind === 'agent' ? this.seedWorkspace(c.profile.id, ex) : undefined;
@@ -237,9 +267,9 @@ export class DojoServer {
       outputs: fs.existsSync(outDir) ? fs.readdirSync(outDir).sort() : [],
       workspace: ws ? listWs(ws) : [],
       budget: this.budget.learnerStatus(c.profile, ex.id),
-      crm: (ex.kind === 'crm' || ex.kind === 'agent') && track !== 'postgres' ? { label: this.crm().label, schema: schemaText() } : undefined,
+      crm: (ex.kind === 'crm' || ex.kind === 'agent') && track !== 'postgres' ? { label: this.crm().label, schema: this.crm().schema } : undefined,
       db: track === 'postgres' ? { schema: this.db.nameFor(c.profile.id), shared: sharedSchemaText(), limits: this.dbLimits() } : undefined,
-      track: track === 'core' ? undefined : { id: track, ...TRACKS[track] },
+      track: track === 'core' ? undefined : { id: track, ...TRACKS[track], ...this.course.trackText(track) },
       python: this.pythonMode(),
       email: c.profile.email,
       mail: this.cfg.demo ? 'outbox' : this.cfg.smtp ? 'smtp' : 'none',
@@ -281,7 +311,7 @@ export class DojoServer {
       const tracks = this.tracks();
       const visible = this.visible(c.profile);
       // ?all=1 (admins): every exercise, for the Exercises tab.
-      const list = c.url.searchParams.get('all') && c.profile.role === 'admin' ? EXERCISES : visible;
+      const list = c.url.searchParams.get('all') && c.profile.role === 'admin' ? this.course.list() : visible;
       const unlocked = c.profile.role === 'admin' ? [1, 2, 3, 4, 5] : progress.unlockedLevels(c.profile.id, s.openAll, visible);
       const mine = learnerTracks(c.profile, tracks);
       return {
@@ -299,8 +329,8 @@ export class DojoServer {
       const mine = learnerTracks(c.profile, tracks);
       const all = progress.all(c.profile.id);
       return {
-        tracks: tracks.map((t) => ({ ...t, mine: mine.has(t.id), passed: EXERCISES.filter((e) => trackOf(e) === t.id && all[e.id]?.status === 'passed').length })),
-        core: EXERCISES.filter((e) => trackOf(e) === 'core').length,
+        tracks: tracks.map((t) => ({ ...t, mine: mine.has(t.id), passed: this.course.list().filter((e) => trackOf(e) === t.id && all[e.id]?.status === 'passed').length })),
+        core: this.course.list().filter((e) => trackOf(e) === 'core').length,
         chosen: c.profile.tracks !== undefined,
       };
     });
@@ -782,7 +812,7 @@ export class DojoServer {
         if (typeof b.openAll === 'boolean') s.openAll = b.openAll;
         if (typeof b.leaderboard === 'boolean') s.leaderboard = b.leaderboard;
         if (typeof b.announcement === 'string') s.announcement = b.announcement.slice(0, 400);
-        if (Array.isArray(b.disabled)) s.disabled = b.disabled.filter((x: unknown) => typeof x === 'string' && byId.has(x));
+        if (Array.isArray(b.disabled)) s.disabled = b.disabled.filter((x: unknown) => typeof x === 'string' && !!this.course.get(x));
         if (b.tracks && typeof b.tracks === 'object') {
           for (const [k, v] of Object.entries(b.tracks)) if ((CHOOSABLE as string[]).includes(k) && ['mandatory', 'optional', 'off'].includes(String(v))) (s.tracks as Record<string, string>)[k] = String(v);
         }
@@ -819,6 +849,136 @@ export class DojoServer {
         } catch (e) {
           throw new HttpError(400, (e as Error).message);
         }
+      },
+      true,
+    );
+
+    this.defineCourseRoutes();
+  }
+
+  // ───────────── course pack (admin) ─────────────
+
+  private defineCourseRoutes(): void {
+    const course = this.course;
+    const guard = <T>(f: () => T): T => {
+      try {
+        return f();
+      } catch (e) {
+        if (e instanceof CourseError) throw new HttpError(400, e.message);
+        throw e;
+      }
+    };
+    const who = (c: Ctx2) => c.profile.displayName || c.profile.id;
+
+    this.route(
+      'GET',
+      '/api/admin/course',
+      () => {
+        const pack = course.pack();
+        const disabled = new Set(this.budget.settings().disabled);
+        return {
+          domain: pack.domain ?? '',
+          defaultDomain: DEFAULT_DOMAIN,
+          tracks: CHOOSABLE.map((id) => ({ id, ...course.trackText(id), defaultTitle: TRACKS[id].title, defaultBlurb: TRACKS[id].blurb })),
+          updatedAt: pack.updatedAt,
+          updatedBy: pack.updatedBy,
+          exercises: course.list().map((e) => ({ id: e.id, level: e.level, title: e.title, kind: e.kind, track: trackOf(e), ...course.origin(e.id), disabled: disabled.has(e.id) })),
+          practice: this.practiceStatus(),
+        };
+      },
+      true,
+    );
+
+    this.route(
+      'GET',
+      '/api/admin/course/ex/:id',
+      (c) => {
+        const ex = course.get(c.params[0]);
+        if (!ex) throw new HttpError(404, 'No such exercise.');
+        return { exercise: ex, ...course.origin(ex.id), original: course.builtin(ex.id) };
+      },
+      true,
+    );
+
+    this.route(
+      'POST',
+      '/api/admin/course/ex',
+      async (c) => {
+        const b = await this.body(c.req, 300_000);
+        const ex = guard(() => course.save(b.exercise, who(c), b.create === true));
+        return { exercise: ex, ...course.origin(ex.id) };
+      },
+      true,
+    );
+
+    this.route(
+      'POST',
+      '/api/admin/course/ex/:id/remove',
+      (c) => ({ result: guard(() => course.remove(c.params[0], who(c))) }),
+      true,
+    );
+
+    this.route(
+      'POST',
+      '/api/admin/course/meta',
+      async (c) => {
+        const b = await this.body(c.req);
+        guard(() => course.setMeta({ domain: b.domain, tracks: b.tracks }, who(c)));
+        return { ok: true };
+      },
+      true,
+    );
+
+    this.route('GET', '/api/admin/course/export', () => course.pack(), true);
+
+    this.route(
+      'GET',
+      '/api/admin/course/practice',
+      (c) => {
+        const file = this.store.p('course', 'practice.json');
+        if (c.url.searchParams.get('template') || !fs.existsSync(file)) return PRACTICE_TEMPLATE;
+        return JSON.parse(fs.readFileSync(file, 'utf8'));
+      },
+      true,
+    );
+
+    this.route(
+      'POST',
+      '/api/admin/course/practice',
+      async (c) => {
+        const b = await this.body(c.req, 20_000_000);
+        let summary: PracticeFileSummary;
+        try {
+          summary = parsePracticeFile(b).summary;
+        } catch (e) {
+          if (e instanceof PracticeFileError) throw new HttpError(400, e.message);
+          throw e;
+        }
+        this.store.dir('course');
+        writeJsonAtomic(this.store.p('course', 'practice.json'), b);
+        this.loadPractice();
+        return { summary, status: this.practiceStatus() };
+      },
+      true,
+    );
+
+    this.route(
+      'POST',
+      '/api/admin/course/practice/remove',
+      () => {
+        fs.rmSync(this.store.p('course', 'practice.json'), { force: true });
+        this.loadPractice();
+        return { status: this.practiceStatus() };
+      },
+      true,
+    );
+
+    this.route(
+      'POST',
+      '/api/admin/course/import',
+      async (c) => {
+        const b = await this.body(c.req, 5_000_000);
+        return guard(() => course.import(b, who(c)));
       },
       true,
     );
@@ -895,6 +1055,7 @@ export class DojoServer {
       evidence: (op) => this.recordEvidence(profile.id, ex.id, op),
       python,
       db,
+      domain: this.course.domain(),
     };
   }
 
@@ -976,6 +1137,7 @@ export class DojoServer {
       leaderboard: s.leaderboard,
       ai: aiStatus(this.cfg).ready,
       python: this.pythonMode(),
+      trackNames: Object.fromEntries(CHOOSABLE.map((id) => [id, this.course.trackText(id).title])),
       ...(profile ? { budget: this.budget.learnerStatus(profile) } : {}),
     };
   }
@@ -983,7 +1145,7 @@ export class DojoServer {
   private servePlay(req: http.IncomingMessage, res: http.ServerResponse, url: URL): void {
     const sess = this.auth.session(this.cookie(req, 'dojo_sid'));
     const m = /^\/play\/([\w-]+)$/.exec(url.pathname);
-    const ex = m ? byId.get(m[1]) : undefined;
+    const ex = m ? this.course.get(m[1]) : undefined;
     if (!sess || !ex) {
       res.writeHead(404, { 'Content-Type': 'text/plain' });
       res.end('Not found');

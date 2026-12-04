@@ -1,5 +1,5 @@
 import { renderAdmin } from './admin';
-import { $, $$, api, attempt, esc, isAdmin, kindOf, S, setFuel, stars, toast, TRACK_CHIP } from './core';
+import { $, $$, api, applyTrackNames, attempt, esc, isAdmin, kindOf, S, setFuel, stars, toast, TRACK_CHIP } from './core';
 import { renderExercise, leaveExercise } from './exercise';
 
 const app = $('#app');
@@ -299,6 +299,7 @@ async function boot(): Promise<void> {
   S.user = s.user;
   S.csrf = s.csrf ?? '';
   S.flags = s.flags;
+  applyTrackNames(s.flags.trackNames);
   if (!S.user) return renderLogin();
   shell();
   await route_();

@@ -12,6 +12,8 @@ export interface Flags {
   leaderboard: boolean;
   ai: boolean;
   python: 'server' | 'browser' | 'off';
+  /** Track titles, as renamed by the administrator. */
+  trackNames?: Record<string, string>;
   budget?: { tokensToday: number; tokenLimit: number };
 }
 
@@ -116,6 +118,12 @@ export const KIND: Record<string, { label: string; icon: string }> = {
 export const kindOf = (e: { kind: string; track?: string }): { label: string; icon: string } => (e.kind === 'crm' && e.track === 'postgres' ? { label: 'Data page', icon: '🐘' } : KIND[e.kind]);
 
 export const TRACK_CHIP: Record<string, string> = { salesforce: '☁️ Salesforce', excel: '📊 Excel', postgres: '🐘 PostgreSQL' };
+const TRACK_ICON: Record<string, string> = { salesforce: '☁️', excel: '📊', postgres: '🐘' };
+const SHORT: Record<string, string> = { 'Salesforce Sales Cloud': 'Salesforce', 'Excel and Python': 'Excel' };
+/** Uses the administrator's track names in chips (a renamed track keeps its icon). */
+export function applyTrackNames(names: Record<string, string> = {}): void {
+  for (const [id, title] of Object.entries(names)) if (TRACK_ICON[id]) TRACK_CHIP[id] = `${TRACK_ICON[id]} ${esc(SHORT[title] ?? title)}`;
+}
 
 export const stars = (n: number, of = 3): string => `<span class="stars" aria-label="${n} of ${of} stars">${'★'.repeat(n)}<span class="dim">${'★'.repeat(Math.max(0, of - n))}</span></span>`;
 

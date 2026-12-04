@@ -444,3 +444,27 @@ details.preview > summary { font-weight: 400; }
 .ex-grid > * { min-width: 0; }
 .stmt-head code { flex: 1 1 0; min-width: 0; }
 .exists-opt label { white-space: nowrap; }
+
+/* Five-part rubric (the same yardstick in every exercise) */
+.rubric { list-style: none; margin: 0.2rem 0 0.9rem; padding: 0; display: grid; gap: 0.35rem; }
+.rubric li { display: grid; grid-template-columns: minmax(150px, 12rem) 1fr 2rem; grid-template-areas: "label bar num" "note note note"; align-items: center; gap: 0 0.6rem; font-size: 0.88rem; }
+.rubric .r-label { grid-area: label; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rubric .r-bar { grid-area: bar; height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.rubric .r-bar i { display: block; height: 100%; border-radius: 99px; background: var(--primary); transition: width 0.4s; }
+.rubric li.half .r-bar i { background: var(--warn); }
+.rubric b { grid-area: num; text-align: right; font-variant-numeric: tabular-nums; }
+.rubric .r-note { grid-area: note; color: var(--ink2); font-size: 0.8rem; padding-left: 0.1rem; }
+.rubric li.none .r-note { color: var(--warn); }
+
+/* Admin: course editor */
+.chip.good { background: var(--good-soft); color: var(--good); }
+.ex-editor label { display: block; margin-bottom: 0.8rem; }
+.ex-editor textarea, .ex-editor input:not([type="checkbox"]), .ex-editor select { width: 100%; }
+.ex-editor .two { gap: 1rem; }
+.ed-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0 0.8rem; }
+.ex-editor .mono, textarea.mono { font-family: var(--mono); font-size: 0.85rem; }
+.ex-editor input[readonly] { opacity: 0.7; }
+.advanced { margin: 0.4rem 0 1rem; padding: 0.6rem 0.8rem; border: 1px dashed var(--line); border-radius: 10px; }
+.advanced summary { cursor: pointer; font-weight: 600; }
+.ed-actions { margin-top: 0.4rem; }
+#ex-filter { margin-bottom: 0.6rem; }

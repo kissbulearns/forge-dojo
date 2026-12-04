@@ -4,14 +4,19 @@
  * results as expr0/alias), so a page written against it also works against a real org.
  */
 
-type FieldType = 'id' | 'string' | 'email' | 'phone' | 'picklist' | 'currency' | 'number' | 'percent' | 'date' | 'datetime' | 'boolean' | 'reference';
-interface FieldDef {
+export type FieldType = 'id' | 'string' | 'email' | 'phone' | 'picklist' | 'currency' | 'number' | 'percent' | 'date' | 'datetime' | 'boolean' | 'reference';
+export interface FieldDef {
   name: string;
   type: FieldType;
   to?: string;
   values?: string[];
 }
 type Rec = Record<string, unknown>;
+
+/** Relationship name of a lookup field: AccountId → Account, Site__c → Site__r. */
+export const relOf = (field: string): string => (/__c$/i.test(field) ? field.replace(/__c$/i, '__r') : field.replace(/Id$/, ''));
+/** The lookup field behind a relationship name: Account → AccountId, Site__r → Site__c. */
+const fieldOfRel = (rel: string): string => (/__r$/i.test(rel) ? rel.replace(/__r$/i, '__c') : `${rel}Id`);
 
 const STAGES: Array<[string, number]> = [
   ['Prospecting', 10],
@@ -170,6 +175,8 @@ const NEXT_STEPS = ['Send revised proposal', 'Book demo with IT', 'Waiting on pr
 export interface PracticeData {
   baseDate: string;
   tables: Record<string, Rec[]>;
+  /** Objects and fields; the built-in Sales Cloud schema when absent. */
+  schema?: Record<string, FieldDef[]>;
 }
 
 const pad = (n: number, w: number): string => String(n).padStart(w, '0');
@@ -346,11 +353,11 @@ export function buildPracticeData(today = new Date()): PracticeData {
 }
 
 /** A compact description of the objects, for prompts and the page. */
-export function schemaText(): string {
+export function schemaText(schema: Record<string, FieldDef[]> = SCHEMA): string {
   const lines: string[] = [];
-  for (const [obj, fields] of Object.entries(SCHEMA)) {
+  for (const [obj, fields] of Object.entries(schema)) {
     const parts = fields.map((f) => {
-      if (f.type === 'reference') return `${f.name} (→ ${f.to}; use ${f.name.replace(/Id$/, '')}.Name)`;
+      if (f.type === 'reference') return `${f.name} (→ ${f.to}; use ${relOf(f.name)}.Name)`;
       if (f.values) return `${f.name} (${f.values.join(' | ')})`;
       return `${f.name} (${f.type})`;
     });
@@ -704,15 +711,17 @@ function dateLiteral(u: string, today: number): [number, number] | undefined {
 export class PracticeOrg {
   private readonly today: number;
   private readonly byId = new Map<string, { obj: string; rec: Rec }>();
+  readonly schema: Record<string, FieldDef[]>;
 
   constructor(readonly data: PracticeData = buildPracticeData()) {
+    this.schema = data.schema ?? SCHEMA;
     this.today = Date.parse(data.baseDate + 'T12:00:00Z');
     for (const [obj, rows] of Object.entries(data.tables)) for (const rec of rows) this.byId.set(String(rec.Id), { obj, rec });
   }
 
   private object(name: string): string {
-    const obj = Object.keys(SCHEMA).find((o) => o.toLowerCase() === name.toLowerCase());
-    if (!obj) throw new SoqlError(`sObject type '${name}' is not supported. The practice org has: ${Object.keys(SCHEMA).join(', ')}.`);
+    const obj = Object.keys(this.schema).find((o) => o.toLowerCase() === name.toLowerCase());
+    if (!obj) throw new SoqlError(`sObject type '${name}' is not supported. The practice org has: ${Object.keys(this.schema).join(', ')}.`);
     return obj;
   }
 
@@ -722,11 +731,11 @@ export class PracticeOrg {
     const out: string[] = [];
     let current = obj;
     for (let i = 0; i < parts.length; i++) {
-      const fields = SCHEMA[current];
+      const fields = this.schema[current];
       if (i < parts.length - 1) {
-        const ref = fields.find((f) => f.type === 'reference' && f.name.replace(/Id$/, '').toLowerCase() === parts[i].toLowerCase());
-        if (!ref) throw new SoqlError(`Didn't understand relationship '${parts[i]}' on ${current}. Relationships: ${fields.filter((f) => f.type === 'reference').map((f) => f.name.replace(/Id$/, '')).join(', ') || 'none'}.`);
-        out.push(ref.name.replace(/Id$/, ''));
+        const ref = fields.find((f) => f.type === 'reference' && relOf(f.name).toLowerCase() === parts[i].toLowerCase());
+        if (!ref) throw new SoqlError(`Didn't understand relationship '${parts[i]}' on ${current}. Relationships: ${fields.filter((f) => f.type === 'reference').map((f) => relOf(f.name)).join(', ') || 'none'}.`);
+        out.push(relOf(ref.name));
         current = ref.to!;
       } else {
         const def = fields.find((f) => f.name.toLowerCase() === parts[i].toLowerCase());
@@ -741,7 +750,7 @@ export class PracticeOrg {
   private get(rec: Rec, path: string[]): unknown {
     let cur: Rec | undefined = rec;
     for (let i = 0; i < path.length - 1; i++) {
-      const id: unknown = cur?.[`${path[i]}Id`];
+      const id: unknown = cur?.[fieldOfRel(path[i])];
       cur = id ? (this.byId.get(String(id))?.rec as Rec) : undefined;
       if (!cur) return null;
     }
@@ -901,7 +910,7 @@ export class PracticeOrg {
         let src: Rec | undefined = r;
         let srcObj = obj;
         for (let i = 0; i < path.length - 1; i++) {
-          const id: unknown = src?.[`${path[i]}Id`];
+          const id: unknown = src?.[fieldOfRel(path[i])];
           const parent = id ? this.byId.get(String(id)) : undefined;
           if (!parent) {
             target[path[i]] = null;

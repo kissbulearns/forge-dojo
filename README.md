@@ -8,7 +8,9 @@ Every mission is one page with the same loop:
 
 1. **Mission** — something concrete to produce: an answer, a SOQL query, a page, a game, a script, a small tool.
 2. **Prompt** — the learner writes it. Nothing is pre-filled.
-3. **Coach** — a cheap model call reviews the *prompt* (not the answer): score, strengths, gaps, what to try.
+3. **Coach** — a cheap model call reviews the *prompt* (not the answer) on the same five parts in every
+   exercise — goal, reader and context, output shape, limits and examples, check — 20 points each, plus
+   what to try next.
 4. **Run** — the prompt is executed for real. Text appears; pages and games run in the page; SQL runs
    in the learner's own database schema; Python runs on the Excel files in the learner's browser; an
    agent works step by step in its own workspace.
@@ -52,7 +54,10 @@ practice org, and writes e-mails to an `outbox` folder instead of sending them.
 
 ## What is in the box
 
-- **Prompt coach** with a score and three concrete suggestions — it never writes the prompt for you.
+- **Prompt coach** with one yardstick for every exercise (five parts, 20 points each, shown as bars)
+  and three concrete suggestions — it never writes the prompt for you.
+- **Course editor** on the Admin page: change any mission, its criteria and hints, add your own
+  exercises, describe your own CRM, and upload your own practice data (see "Make it your own").
 - **Generated pages run in the page**, isolated: the server sends them with a Content-Security-Policy
   `sandbox` (opaque origin, no network, no storage, no access to the course page or its cookies).
 - **CRM bridge** for generated pages: `dojo.query(soql)`, `dojo.exportCsv(name, rows)`,
@@ -192,6 +197,43 @@ from a key in `dataDir` and never leave it; learners never see connection detail
 to take over an existing role that has more rights than a learner role. Use a database that holds
 nothing else.
 
+## Make it your own
+
+Everything below is done on **Admin → Course** and stored in the data folder (`course/`), never in the
+code, so missions about your own systems stay private.
+
+- **Your team and system.** One paragraph the coach and the model are given instead of "Salesforce
+  Sales Cloud", e.g. *"Support for our CRM built on Salesforce. We use custom objects for work orders
+  and engineers, not leads or opportunities."* You can also rename the tracks (e.g. "Our CRM").
+- **Edit any exercise**: title, mission, why it matters, *what good looks like* (the coach and the
+  judge grade against these), hints, checklist, material. Built-in exercises keep their original, so
+  **Back to the original** is one click. Advanced: automatic checks (regular expressions), sample
+  files, agent workspace files.
+- **Add your own exercises**, or **Copy as new** from an existing one; pick the level, track and kind.
+- **Hide** any exercise with its checkbox.
+- **Export / import** the whole course pack as one JSON file, to move it to another server or keep it
+  in a private repository.
+- **Your own practice data.** CRM pages, SOQL missions and agents query a built-in practice org with
+  Sales Cloud objects. Upload a JSON file with your objects, fields and **made-up** rows and they query
+  those instead. Start from **Download example**:
+
+  ```json
+  { "version": 1,
+    "objects": {
+      "Account": { "fields": [{ "name": "Name", "type": "string" }], "rows": [{ "Id": "ACC-1", "Name": "Bluepeak Logistics" }] },
+      "Work_Order__c": {
+        "fields": [{ "name": "Account__c", "type": "reference", "to": "Account" },
+                   { "name": "Due_Date__c", "type": "date" },
+                   { "name": "Status__c", "type": "picklist", "values": ["Open", "Done"] }],
+        "rows": [{ "Account__c": "ACC-1", "Due_Date__c": "@today-3", "Status__c": "Done" }] } } }
+  ```
+
+  Lookups end in `Id` (`AccountId` → `Account.Name`) or `__c` (`Account__c` → `Account__r.Name`).
+  Dates like `@today-30` stay relative, so `THIS_MONTH` and `LAST_N_DAYS` keep returning rows. Field
+  types: string, email, phone, picklist, number, currency, percent, date, datetime, boolean,
+  reference. Limits: 30 objects, 80 fields each, 5,000 rows each. With a real training org
+  (`salesforce.source: "org"`) the file is used only to describe your objects to the model.
+
 ## Security notes — read before rollout
 
 - **Plain HTTP means Windows passwords cross the network unencrypted.** That was the requested setup,
@@ -209,12 +251,14 @@ nothing else.
   limits accidents, not a determined person. Use a dedicated least-privilege service account, or
   leave it off.
 - Administrators can read every learner's prompts; the sign-in page tells learners so.
+- Course packs and practice data are written by administrators only, checked on upload, and stay
+  in the data folder. Use made-up rows in practice data, never real customer records.
 - Uploaded workbooks are sent to the model only as file names, column names and three sample rows.
   Ask learners to use anonymised data anyway.
 
 ## Status
 
-Version 0.2. Tested on macOS in demo mode (all six exercise kinds, tracks, bridge query/SQL/e-mail,
+Version 0.3. Tested on macOS in demo mode (all six exercise kinds, tracks, bridge query/SQL/e-mail,
 Python in the browser, agent workspace, admin, both themes), against a local PostgreSQL 14, and by
 the unit tests. **Not yet run:** Windows sign-in against a real domain, the install script, a real
 Azure OpenAI deployment, a real training org, a managed PostgreSQL server and a real SMTP relay. Treat the first office run as a test.
@@ -231,7 +275,7 @@ The PostgreSQL tests run only when `DOJO_TEST_PG` points to a throwaway database
 CREATEROLE (for example `DOJO_TEST_PG=postgres://dojo_admin:…@127.0.0.1:5544/dojo_training npm test`);
 they create and drop roles and schemas.
 
-`src/course` holds the 60 exercises; `src/server` the server (auth, budget, AI, practice org,
+`src/course` holds the 60 built-in exercises and the scoring rubric; `src/server` the server (auth, budget, AI, practice org,
 training database, tracks, bridge, mail, Python); `src/web` the UI. The Azure OpenAI client and the read-only Salesforce adapter
 come from the Forge projects.
 

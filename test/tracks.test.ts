@@ -66,12 +66,12 @@ test('SQL answers: every sql block is collected, in order', () => {
 
 test('tracks: core for everyone, mandatory tracks, chosen optional ones; unlocking counts only your exercises', () => {
   const settings = { ...DEFAULT_SETTINGS, tracks: { salesforce: 'optional' as const, excel: 'optional' as const, postgres: 'optional' as const } };
-  const tracks = trackInfo(settings, { postgres: true });
-  const pgOnly = visibleExercises(learner('a', ['postgres']), settings, tracks);
+  const tracks = trackInfo(settings, { postgres: true }, EXERCISES);
+  const pgOnly = visibleExercises(learner('a', ['postgres']), settings, tracks, EXERCISES);
   assert.ok(pgOnly.some((e) => e.id === '2-11') && !pgOnly.some((e) => e.id === '2-01') && !pgOnly.some((e) => e.id === '4-08'));
   assert.ok(pgOnly.every((e) => ['core', 'postgres'].includes(trackOf(e))));
-  const sfMandatory = trackInfo({ ...settings, tracks: { ...settings.tracks, salesforce: 'mandatory' } }, { postgres: false });
-  const v = visibleExercises(learner('b', ['postgres', 'excel']), settings, sfMandatory);
+  const sfMandatory = trackInfo({ ...settings, tracks: { ...settings.tracks, salesforce: 'mandatory' } }, { postgres: false }, EXERCISES);
+  const v = visibleExercises(learner('b', ['postgres', 'excel']), settings, sfMandatory, EXERCISES);
   assert.ok(v.some((e) => e.id === '2-01'), 'mandatory track is always included');
   assert.ok(!v.some((e) => e.id === '2-11'), 'a track whose database is not set up is off');
   assert.ok(v.some((e) => e.id === '4-08'));

@@ -1,6 +1,7 @@
 import type { Exercise } from '../course/types';
 import { extractBlock } from './checks';
 import type { CoachResult, JudgeResult } from './progress';
+import { RUBRIC, RubricPart } from '../course/rubric';
 
 /**
  * Demo mode: a scripted stand-in for the model, so the whole course can be shown with no Azure
@@ -28,34 +29,38 @@ export async function stream(text: string, emit: (e: Record<string, unknown>) =>
 
 const has = (p: string, re: RegExp): boolean => re.test(p);
 
-/** A rule-of-thumb coach. Real coaching comes from the model; this only shows the flow. */
+/** A rule-of-thumb coach on the same five parts as the real one. Real coaching comes from the model; this only shows the flow. */
 export function coach(ex: Exercise, prompt: string): CoachResult {
-  const words = prompt.trim().split(/\s+/).filter(Boolean).length;
-  const checks: Array<[boolean, number, string, string]> = [
-    [words >= 25, 20, 'Enough detail to work with', 'Too short — add the context and what you want back'],
-    [has(prompt, /\bfor (an? |the |our |my )?[a-z]+|\b(audience|reader|you are|act as|new joiner|managers?|users?|team|analysts?|colleagues?)\b/i), 15, 'Says who it is for', 'Say who the result is for'],
-    [has(prompt, /\b(bullet|table|json|csv|list|sections?|steps|html|page|format|columns?|file|sheet|heading)\b/i), 15, 'Asks for a clear format', 'Say what shape the output should have'],
-    [has(prompt, /\d|\b(under|max(imum)?|no more than|exactly|must|only|at least|never|don'?t|do not)\b/i), 15, 'Sets constraints', 'Add a constraint: length, count, or what to avoid'],
-    [has(prompt, /\b(below|above|attached|notes|material|given|following|this data|these)\b|"|"""/i) || !ex.material, 15, 'Gives or points to the context', 'Paste or point to the material the AI needs'],
-    [has(prompt, /\b(check|test|make sure|verify|if (you are )?unsure|ask me|explain|why|done when)\b/i), 10, 'Builds in a check', 'Ask it to check its work or say when it is done'],
-    [words >= 50, 10, 'Reads like a small spec', 'Structure it: goal, details, output, done-when'],
+  const t = prompt.trim();
+  const words = t.split(/\s+/).filter(Boolean).length;
+  const reader = has(t, /\b(for (an? |the |our |my )?(new |junior |senior )?[a-z]+s?\b|audience|reader|you are|act as|new (to|joiner|starter|hire)|i'?m new|i am new|knows?|familiar with|expert|beginner|non-technical|managers?|analysts?|colleagues?|team|users?|customers?)/i);
+  const background = has(t, /\b(below|above|attached|notes|material|given|following|this data|these|context|background|because|so that|we use|our )\b|"|"""|:\s*\n/i) || words >= 40;
+  const pointsToMaterial = !ex.material || has(t, /\b(below|above|attached|notes|material|given|following|this|these|pasted)\b|"""|```/i);
+  const format = has(t, /\b(bullets?|table|json|csv|list|sections?|steps|html|page|format|columns?|file|sheet|headings?|paragraphs?|markdown|query|script|sql)\b/i);
+  const length = has(t, /\b\d+\s*(words?|lines?|bullets?|sentences?|items?|points?|rows?|characters?)\b|\b(short|brief|concise|one[- ](line|sentence|paragraph)|under|max(imum)?|no more than|at most)\b/i);
+  const rules = has(t, /\b(must|only|avoid|don'?t|do not|never|exactly|at least|include|exclude|without|tone|plain (english|language)|no jargon)\b/i);
+  const example = has(t, /\b(e\.g\.|for example|for instance|example|analogy|like a|such as|sample)\b/i);
+  const check = has(t, /\b(check|test|make sure|verify|validate|if (you are |you're )?unsure|ask me|flag|double-check|done when|definition of done|assumptions?)\b/i);
+  const goalVerb = has(t, /\?|\b(write|explain|create|build|make|give|list|draft|summari[sz]e|compare|find|generate|translate|classify|fix|review|plan|calculate|describe)\b/i);
+
+  const part = (key: RubricPart['key'], score: number, good: string, bad: string, half = bad): RubricPart => ({ key, label: RUBRIC.find((r) => r.key === key)!.label, score, note: score >= 20 ? good : score > 0 ? half : bad });
+  const parts: RubricPart[] = [
+    part('goal', goalVerb ? (words >= 8 ? 20 : 10) : words >= 8 ? 10 : 0, 'Clear task', 'Say what you want the AI to produce', 'Say exactly what you want back'),
+    part('context', (reader ? 10 : 0) + (background && pointsToMaterial ? 10 : 0), 'Reader and background are clear', 'Say who it is for and what the AI needs to know', reader ? 'Add the background (or point to the material)' : 'Say who the result is for and what they know'),
+    part('output', (format ? 10 : 0) + (length ? 10 : 0), 'Format and length are set', 'Say the format and the length', format ? 'Add a length limit' : 'Say the format (bullets, table, page…)'),
+    part('constraints', (rules ? 10 : 0) + (example ? 10 : 0), 'Limits and an example given', 'Add a must/avoid and an example or analogy', rules ? 'Add an example or analogy' : 'Add a must / must-not'),
+    part('check', check ? 20 : 0, 'Asks the AI to check itself', 'Ask it to check its work or flag doubts'),
   ];
-  let score = 0;
-  const strengths: string[] = [];
-  const gaps: string[] = [];
-  for (const [ok, pts, good, bad] of checks) {
-    if (ok) {
-      score += pts;
-      strengths.push(good);
-    } else gaps.push(bad);
-  }
-  score = Math.min(100, score);
+  const score = parts.reduce((a, p) => a + p.score, 0);
+  const ok = parts.filter((p) => p.score >= 20);
+  const missing = parts.filter((p) => p.score < 20);
   return {
     score,
+    parts,
     verdict: `(Demo coach — rule of thumb, not the model.) ${score >= 80 ? 'This looks ready to run.' : score >= 55 ? 'Good start; one or two additions will make it reliable.' : 'Add more of what the AI needs before running.'}`,
-    strengths: strengths.slice(0, 3),
-    gaps: gaps.slice(0, 3),
-    suggestions: gaps.slice(0, 3).map((g) => g.replace(/^Too short — /, '')),
+    strengths: ok.map((p) => p.note).slice(0, 3),
+    gaps: missing.map((p) => `${p.label}: ${p.note}`).slice(0, 3),
+    suggestions: missing.map((p) => p.note).slice(0, 3),
     ready: score >= 80,
   };
 }

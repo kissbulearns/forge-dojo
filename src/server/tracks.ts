@@ -1,4 +1,3 @@
-import { EXERCISES } from '../course/exercises';
 import { ChoosableTrack, Exercise, TRACKS, trackOf } from '../course/types';
 import type { Profile } from './auth';
 import { DEFAULT_TRACK_MODES, Settings, TrackMode } from './budget';
@@ -20,11 +19,11 @@ export interface TrackInfo {
   exercises: number;
 }
 
-export function trackInfo(settings: Settings, available: Partial<Record<ChoosableTrack, boolean>>): TrackInfo[] {
+export function trackInfo(settings: Settings, available: Partial<Record<ChoosableTrack, boolean>>, exercises: Exercise[], text: (id: ChoosableTrack) => { title: string; blurb: string } = (id) => TRACKS[id]): TrackInfo[] {
   return CHOOSABLE.map((id) => {
     const mode = settings.tracks?.[id] ?? DEFAULT_TRACK_MODES[id];
     const ok = available[id] !== false;
-    return { id, ...TRACKS[id], mode, available: ok, effective: ok ? mode : 'off', exercises: EXERCISES.filter((e) => trackOf(e) === id).length };
+    return { id, ...TRACKS[id], ...text(id), mode, available: ok, effective: ok ? mode : 'off', exercises: exercises.filter((e) => trackOf(e) === id).length };
   });
 }
 
@@ -37,10 +36,10 @@ export function learnerTracks(profile: Profile, tracks: TrackInfo[]): Set<string
 }
 
 /** Exercises the learner sees, in course order, without switched-off ones. */
-export function visibleExercises(profile: Profile, settings: Settings, tracks: TrackInfo[]): Exercise[] {
+export function visibleExercises(profile: Profile, settings: Settings, tracks: TrackInfo[], exercises: Exercise[]): Exercise[] {
   const mine = learnerTracks(profile, tracks);
   const off = new Set(settings.disabled);
-  return EXERCISES.filter((e) => mine.has(trackOf(e)) && !off.has(e.id));
+  return exercises.filter((e) => mine.has(trackOf(e)) && !off.has(e.id));
 }
 
 /** True when the learner should be asked to choose tracks (first sign-in, and optional tracks exist). */
