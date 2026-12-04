@@ -1,0 +1,30 @@
+{
+  "name": "forge-dojo",
+  "version": "0.1.0",
+  "description": "An AI adoption course you do, not read: 50 hands-on exercises with a prompt coach, budget control and a CRM practice org.",
+  "private": true,
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node esbuild.mjs --test && node --test dist-test/*.cjs",
+    "start": "node dist/dojo.cjs start",
+    "demo": "node dist/dojo.cjs start --demo"
+  },
+  "devDependencies": {
+    "@types/dompurify": "^3.0.5",
+    "@types/node": "^20.14.0",
+    "@types/pg": "^8.23.1",
+    "dompurify": "^3.5.1",
+    "esbuild": "^0.24.0",
+    "marked": "^14.1.0",
+    "pyodide": "^314.0.7",
+    "typescript": "^5.6.3"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}

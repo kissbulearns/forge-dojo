@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-test/
+data/
+.env
+.env.*
+!.env.example
+dojo.config.json
+*.pfx
+*.pem
+.DS_Store
+.cache/

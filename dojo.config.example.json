@@ -1,0 +1,66 @@
+{
+  "dataDir": "D:\\ForgeDojo\\data",
+  "host": "0.0.0.0",
+  "port": 8790,
+  "envFile": "D:\\ForgeDojo\\secrets\\.env",
+  "auth": {
+    "mode": "windows",
+    "domain": "corp.example.com",
+    "admins": [
+      "CORP\\your.name"
+    ],
+    "allow": []
+  },
+  "sessionMinutes": 480,
+  "budget": {
+    "monthlyUsd": 150,
+    "dailyUsd": 15,
+    "dailyTokensPerLearner": 200000,
+    "checksPerExercisePerDay": 10,
+    "runsPerExercisePerDay": 6,
+    "agentRunsPerExercisePerDay": 3,
+    "requestsPerMinute": 6,
+    "maxPromptChars": 4000,
+    "agentSteps": 8,
+    "emailsPerDay": 10
+  },
+  "pricing": {
+    "inputPerMillion": 0,
+    "cachedInputPerMillion": 0,
+    "outputPerMillion": 0,
+    "lightInputPerMillion": 0,
+    "lightOutputPerMillion": 0
+  },
+  "model": {
+    "reasoningEffort": "low"
+  },
+  "salesforce": {
+    "source": "practice",
+    "orgs": [
+      "training"
+    ],
+    "maxRows": 200
+  },
+  "smtp": {
+    "host": "smtp-relay.corp.example.com",
+    "port": 25,
+    "from": "forge-dojo@corp.example.com",
+    "allowedDomain": "corp.example.com"
+  },
+  "python": {
+    "enabled": false,
+    "browser": true,
+    "command": "python",
+    "timeoutSeconds": 30
+  },
+  "postgres": {
+    "limits": {
+      "maxTables": 20,
+      "maxColumns": 25,
+      "maxRows": 2000,
+      "maxMb": 10,
+      "timeoutSeconds": 5,
+      "resultRows": 500
+    }
+  }
+}
