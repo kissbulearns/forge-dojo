@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
 import * as crypto from 'node:crypto';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import type { DojoConfig } from './config';
 import { Store } from './store';
 
@@ -35,30 +37,16 @@ const scrypt = (password: string, salt: string): string =>
 
 export const profileId = (domain: string, user: string): string => `${domain}.${user}`.toLowerCase().replace(/[^a-z0-9._-]/g, '_');
 
-/** Validates DOMAIN\user and its password against Active Directory. The password goes over standard input only. */
-const PS_VERIFY = `
-$ErrorActionPreference = 'Stop'
-$raw = [Console]::In.ReadToEnd()
-$in = $raw | ConvertFrom-Json
-Add-Type -AssemblyName System.DirectoryServices.AccountManagement
-$ct = [System.DirectoryServices.AccountManagement.ContextType]::Domain
-$ctx = New-Object System.DirectoryServices.AccountManagement.PrincipalContext($ct, $in.domain)
-$ok = $ctx.ValidateCredentials($in.user, $in.password, [System.DirectoryServices.AccountManagement.ContextOptions]::Negotiate)
-$out = @{ ok = [bool]$ok }
-if ($ok) {
-  $u = [System.DirectoryServices.AccountManagement.UserPrincipal]::FindByIdentity($ctx, [System.DirectoryServices.AccountManagement.IdentityType]::SamAccountName, $in.user)
-  if ($u) { $out.displayName = $u.DisplayName; $out.email = $u.EmailAddress; $out.enabled = $u.Enabled }
-}
-$out | ConvertTo-Json -Compress
-`;
+/** Validates DOMAIN\user and its password against Active Directory (verify-windows.ps1 next to dojo.cjs). The password goes over standard input only. */
+const PS_VERIFY = path.join(__dirname, 'verify-windows.ps1');
 
 export type WindowsVerifier = (domain: string, user: string, password: string) => Promise<{ ok: boolean; displayName?: string; email?: string; enabled?: boolean | null }>;
 
 export const verifyWindows: WindowsVerifier = (domain, user, password) =>
   new Promise((resolve, reject) => {
     if (process.platform !== 'win32') return reject(new Error('Windows sign-in only works when the server runs on Windows. Use auth.mode "local" elsewhere.'));
-    const encoded = Buffer.from(PS_VERIFY, 'utf16le').toString('base64');
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    if (!fs.existsSync(PS_VERIFY)) return reject(new Error(`The sign-in script ${PS_VERIFY} is missing. Rebuild or re-extract the release.`));
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', PS_VERIFY], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
     const timer = setTimeout(() => child.kill(), 20_000);

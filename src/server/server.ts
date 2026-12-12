@@ -6,7 +6,7 @@ import { LEVELS, trackOf, TRACKS, type Exercise } from '../course/types';
 import { aiStatus, coach, Crm, Ctx, FileInfo, judge, listWs, runAgent, runOnce, wsPath } from './ai';
 import { Auth, Profile, Role, WindowsVerifier } from './auth';
 import { Budget, BudgetError, Settings, today } from './budget';
-import { evaluate } from './checks';
+import { copiedShare, COPIED_SHARE, evaluate } from './checks';
 import type { DojoConfig } from './config';
 import { sendSmtp, toCsv, writeOutbox } from './mail';
 import { buildPracticeData, PracticeOrg, schemaText, stripAttributes } from './practice';
@@ -351,7 +351,7 @@ export class DojoServer {
     this.route('POST', '/api/ex/:id/coach', async (c) => {
       const ex = this.exercise(c);
       const b = await this.body(c.req);
-      const prompt = this.promptOf(b.prompt);
+      const prompt = this.promptOf(b.prompt, ex);
       const rules = ex.rules && typeof b.rules === 'string' ? b.rules.slice(0, 3000) : undefined;
       const adm = budget.admit(c.profile, ex.id, 'coach');
       const ac = new AbortController();
@@ -374,7 +374,7 @@ export class DojoServer {
     this.route('POST', '/api/ex/:id/run', async (c) => {
       const ex = this.exercise(c);
       const b = await this.body(c.req);
-      const prompt = this.promptOf(b.prompt);
+      const prompt = this.promptOf(b.prompt, ex);
       const rules = ex.rules && typeof b.rules === 'string' && b.rules.trim() ? b.rules.slice(0, 3000) : undefined;
       const onExists = b.onExists === 'replace' ? 'replace' : 'suffix';
       const adm = budget.admit(c.profile, ex.id, ex.kind === 'agent' ? 'agent' : 'run');
@@ -984,11 +984,12 @@ export class DojoServer {
     );
   }
 
-  private promptOf(v: unknown): string {
+  private promptOf(v: unknown, ex: Exercise): string {
     const s = typeof v === 'string' ? v.trim() : '';
     if (!s) throw new HttpError(400, 'Write your prompt first.');
     const max = this.budget.caps().maxPromptChars;
     if (s.length > max) throw new HttpError(400, `Prompts are limited to ${max} characters here. Shorter is often better!`);
+    if (copiedShare(s, ex.mission) >= COPIED_SHARE) throw new HttpError(400, 'Your prompt is mostly the mission text copied. The mission says what you need; the prompt is yours to write — in your own words, with what the AI needs to know.');
     return s;
   }
 

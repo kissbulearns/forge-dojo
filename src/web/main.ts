@@ -1,6 +1,27 @@
 import { renderAdmin } from './admin';
 import { $, $$, api, applyTrackNames, attempt, esc, isAdmin, kindOf, S, setFuel, stars, toast, TRACK_CHIP } from './core';
 import { renderExercise, leaveExercise } from './exercise';
+import { LEVEL_GUIDE } from '../course/guide';
+import { RUBRIC } from '../course/rubric';
+
+/** How to do well in a level, in plain words. Open by itself until the learner passes a mission there. */
+function levelGuide(n: number, open: boolean): string {
+  const g = LEVEL_GUIDE[n];
+  if (!g) return '';
+  const tips = g.tips
+    .map((t) => {
+      const r = RUBRIC.find((x) => x.key === t.part)!;
+      return `<li><b>${r.icon} ${esc(r.label)}</b> — ${esc(t.plain)}<span class="g-eg">e.g. “${esc(t.example)}”</span></li>`;
+    })
+    .join('');
+  return `<details class="level-guide"${open ? ' open' : ''}>
+    <summary>💡 How to do well in this level</summary>
+    <p>${esc(g.intro)}</p>
+    <h4>${n === 1 ? 'The five things the coach looks for' : 'What matters most here'}</h4>
+    <ul class="g-tips">${tips}</ul>
+    <div class="g-compare"><div><span class="g-tag weak">Weak prompt</span><p>${esc(g.before)}</p></div><div><span class="g-tag strong">Better prompt</span><p>${esc(g.after)}</p></div></div>
+  </details>`;
+}
 
 const app = $('#app');
 
@@ -207,6 +228,7 @@ async function renderCourse(view: HTMLElement): Promise<void> {
       return `<section class="level ${l.open ? '' : 'locked'}">
       <div class="level-head"><div><span class="lvl">Level ${l.n}</span><h2>${esc(l.title)}</h2><p class="muted">${esc(l.blurb)}</p></div>
         <div class="level-prog"><span>${done}/${l.total}</span><span class="bar"><i style="width:${Math.round((done / l.total) * 100)}%"></i></span>${l.open ? '' : `<small>🔒 opens at ${d.levels.find((x: any) => x.n === l.n - 1)?.needed ?? '?'} passes in level ${l.n - 1}</small>`}</div></div>
+      ${levelGuide(l.n, l.open && done === 0)}
       <div class="grid">${items
         .map((e: any) => {
           const k = kindOf(e);

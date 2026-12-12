@@ -390,6 +390,8 @@ async function doCoach(): Promise<void> {
   }
 }
 
+const RESTATED = '🪞 Your prompt mostly repeats the mission. The mission says what you need; the prompt should add something of your own — more about the reader, an example, a structure, or how the AI should check its work.';
+
 function renderCoach(c: any): void {
   const box = $('#coach');
   if (!box) return;
@@ -399,7 +401,7 @@ function renderCoach(c: any): void {
   box.innerHTML = `<div class="card-head"><h2>Coach</h2>${stale ? '<span class="muted small">for an earlier version of your prompt</span>' : ''}</div>
     <div class="coach">
       <div class="score ${tone}" style="--p:${c.score}"><b>${c.score}</b><small>/100</small></div>
-      <div class="coach-body"><p class="verdict">${esc(c.verdict)}</p>
+      <div class="coach-body">${c.restated ? `<p class="note">${RESTATED}</p>` : ''}<p class="verdict">${esc(c.verdict)}</p>
         ${c.parts?.length ? rubricHtml(c.parts) : ''}
         <div class="coach-cols">
           ${!c.parts?.length && c.strengths?.length ? `<div><h4>✅ Strong</h4><ul>${c.strengths.map((s: string) => `<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
@@ -617,7 +619,7 @@ function renderVerify(): void {
   if (ex.kind === 'text') {
     const j = last.judge;
     box.innerHTML = `<div class="card-head"><h2>Check</h2>${j ? `<span class="verdict-chip ${j.pass && checks.every((c) => c.ok) ? 'pass' : 'fail'}">${j.pass && checks.every((c) => c.ok) ? 'Passed' : 'Not yet'} · ${j.score}/100</span>` : ''}</div>
-      ${j ? `<p>${esc(j.feedback)}</p>${j.criteria?.length ? `<ul class="checks">${j.criteria.map((c: any) => `<li class="${c.met ? 'ok' : 'no'}">${c.met ? '✓' : '○'} ${esc(c.label)}</li>`).join('')}</ul>` : ''}` : ''}
+      ${j ? `${j.restated ? `<p class="note">${RESTATED}</p>` : ''}<p>${esc(j.feedback)}</p>${j.criteria?.length ? `<ul class="checks">${j.criteria.map((c: any) => `<li class="${c.met ? 'ok' : 'no'}">${c.met ? '✓' : '○'} ${esc(c.label)}</li>`).join('')}</ul>` : ''}` : ''}
       ${checkList ? `<h4>Automatic checks</h4>${checkList}` : ''}
       ${passed ? `<div class="pass-row">${stars(V.d.state.stars)} Mission passed. ${V.d.nav.next ? `<a class="btn primary" href="#/ex/${V.d.nav.next}">Next mission →</a>` : ''}</div>` : '<p class="muted small">Improve the prompt — not the answer — and run again. Fewer runs earn more stars.</p>'}`;
     return;

@@ -28,6 +28,7 @@ if (test) {
   ]);
   copyFileSync('src/web/index.html', 'dist/web/index.html');
   copyFileSync('src/web/icon.svg', 'dist/web/icon.svg');
+  copyFileSync('src/server/verify-windows.ps1', 'dist/verify-windows.ps1');
   // Python in the browser: the Pyodide runtime plus pandas and openpyxl (downloaded once, checksummed).
   if (!process.argv.includes('--no-pyodide') && !existsSync('dist/web/pyodide/dojo-packages.json')) execFileSync(process.execPath, ['scripts/fetch-pyodide.mjs'], { stdio: 'inherit' });
 }

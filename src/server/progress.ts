@@ -12,6 +12,8 @@ export interface CoachResult {
   gaps: string[];
   suggestions: string[];
   ready: boolean;
+  /** The prompt only copies or paraphrases the mission and adds nothing of the learner's own. */
+  restated?: boolean;
 }
 
 export interface JudgeResult {
@@ -19,6 +21,8 @@ export interface JudgeResult {
   score: number;
   feedback: string;
   criteria: Array<{ label: string; met: boolean }>;
+  /** As in CoachResult; a restated prompt does not pass. */
+  restated?: boolean;
 }
 
 export interface CheckResult {

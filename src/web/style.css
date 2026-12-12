@@ -201,6 +201,19 @@ main { max-width: 1320px; margin: 0 auto; padding: 1.5rem; }
 .lvl { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--primary2); }
 .level-prog { min-width: 200px; display: grid; gap: 0.3rem; text-align: right; font-weight: 700; }
 .level.locked .grid { opacity: 0.55; filter: grayscale(0.4); }
+details.level-guide { background: var(--soft); border: 0; border-radius: 12px; padding: 0.7rem 1rem; margin-bottom: 1rem; font-size: 0.92rem; color: var(--ink2); }
+details.level-guide > summary { color: var(--primary2); }
+details.level-guide p { margin: 0.6rem 0; }
+details.level-guide h4 { margin: 0.8rem 0 0.3rem; font-size: 0.85rem; }
+.g-tips { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.45rem; }
+.g-eg { display: block; color: var(--mute); font-style: italic; }
+.g-compare { display: grid; grid-template-columns: 1fr 2fr; gap: 0.8rem; margin-top: 0.8rem; }
+.g-compare > div { background: var(--surface); border-radius: 10px; padding: 0.6rem 0.8rem; }
+.g-compare p { margin: 0.35rem 0 0; }
+.g-tag { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
+.g-tag.weak { color: var(--bad); }
+.g-tag.strong { color: var(--good); }
+@media (max-width: 800px) { .g-compare { grid-template-columns: 1fr; } }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0.85rem; }
 .ex-card { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 1rem; color: var(--ink); text-decoration: none !important; transition: transform 0.12s, box-shadow 0.12s, border-color 0.12s; box-shadow: var(--shadow); min-height: 150px; }
 a.ex-card:hover { transform: translateY(-2px); border-color: var(--primary2); box-shadow: 0 12px 28px rgba(29, 78, 216, 0.16); }

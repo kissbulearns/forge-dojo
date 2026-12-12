@@ -5,10 +5,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import { EXERCISES } from '../src/course/exercises';
-import { wsPath } from '../src/server/ai';
+import { normaliseCoach, wsPath } from '../src/server/ai';
 import { Auth } from '../src/server/auth';
 import { Budget, BudgetError } from '../src/server/budget';
-import { evaluate, extractBlock } from '../src/server/checks';
+import { copiedShare, COPIED_SHARE, evaluate, extractBlock } from '../src/server/checks';
 import { loadConfig } from '../src/server/config';
 import { sendSmtp, toCsv } from '../src/server/mail';
 import { PracticeOrg, SoqlError } from '../src/server/practice';
@@ -21,6 +21,32 @@ const tmp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'dojo-test-'));
 
 test('exercises per level', () => {
   assert.deepEqual([1, 2, 3, 4, 5].map((l) => EXERCISES.filter((e) => e.level === l).length), [10, 13, 10, 18, 9]);
+});
+
+test('a prompt copied from the mission is caught; a prompt in your own words is not', () => {
+  for (const e of EXERCISES) {
+    const plain = e.mission.replace(/[*`]/g, '');
+    assert.ok(copiedShare(plain, e.mission) >= COPIED_SHARE, `${e.id}: pasted mission`);
+    assert.ok(copiedShare(`Please do this for me. ${plain} Thanks!`, e.mission) >= COPIED_SHARE, `${e.id}: pasted mission with a line around it`);
+  }
+  const m1 = EXERCISES.find((e) => e.id === '1-01')!.mission;
+  assert.ok(copiedShare('Our new support analyst starts Monday. She is great with Excel pivots and VLOOKUP but has never opened Salesforce. Explain what happens when a lead is converted, in under 150 words, with one everyday analogy she will remember. Say if anything is unclear.', m1) < COPIED_SHARE);
+  assert.ok(copiedShare('Explain lead conversion for a new support analyst who knows Excel. Under 150 words, one analogy.', m1) < COPIED_SHARE);
+  const m2 = EXERCISES.find((e) => e.id === '1-02')!.mission;
+  assert.ok(copiedShare('Write a status e-mail for sales managers about this morning\'s sync problem, using my notes above. Give it a subject line and three sections: What happened, Impact, Next update. Keep the body under 120 words, plain business language, leave out error codes and server names. Check the word count before you answer.', m2) < COPIED_SHARE);
+  assert.equal(copiedShare('Build the overdue page.', m1), 0);
+});
+
+test('a coach reply that calls the prompt restated is capped and not ready', () => {
+  const full = { goal: { score: 20 }, context: { score: 20 }, output: { score: 20 }, constraints: { score: 15 }, check: { score: 5 } };
+  const own = normaliseCoach(JSON.stringify({ restated: false, parts: full, verdict: 'Good.' }));
+  assert.equal(own.score, 80);
+  assert.equal(own.ready, true);
+  const copied = normaliseCoach(JSON.stringify({ restated: true, parts: full, verdict: 'This repeats the mission.' }));
+  assert.equal(copied.restated, true);
+  assert.equal(copied.score, 45);
+  assert.equal(copied.ready, false);
+  assert.ok(copied.parts!.every((p) => p.score <= 10));
 });
 
 test('practice org answers SOQL like Salesforce', () => {

@@ -4,8 +4,9 @@
 
 .DESCRIPTION
   Run from an elevated PowerShell on the server, in the extracted release folder.
-  It creates one Task Scheduler entry, \ForgeDojo\Forge Dojo, and nothing else. It does not open a
-  firewall port and does not touch IIS.
+  It creates one Task Scheduler entry, \Forge\Forge Dojo, and nothing else. It does not open a
+  firewall port and does not touch IIS. The console output goes to -Log (by default logs\forge-dojo.log
+  next to the app folder).
 
   The service account needs: read on the app folder, read/write on dataDir, read on the secrets file.
   For Windows sign-in the server must be joined to the domain (or reach a domain controller).
@@ -24,14 +25,16 @@ param(
   [string]$Config,
   [string]$User,
   [string]$Node = (Get-Command node -ErrorAction SilentlyContinue).Source,
+  [string]$Log,
   [switch]$Uninstall
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $entry = Join-Path $root 'dist\dojo.cjs'
-$folder = '\ForgeDojo\'
+$folder = '\Forge\'
 $name = 'Forge Dojo'
+if (-not $Log) { $Log = Join-Path (Split-Path -Parent $root) 'logs\forge-dojo.log' }
 
 if ($Uninstall) {
   if (Get-ScheduledTask -TaskPath $folder -TaskName $name -ErrorAction SilentlyContinue) {
@@ -49,7 +52,8 @@ if (-not $Node) { throw 'Node.js was not found. Install Node.js 20 or later firs
 if (-not (Test-Path $entry)) { throw "dist\dojo.cjs not found under $root." }
 if (-not (Test-Path $Config)) { throw "Config file not found: $Config" }
 
-$action = New-ScheduledTaskAction -Execute $Node -Argument "`"$entry`" start --config `"$Config`"" -WorkingDirectory $root
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Log) | Out-Null
+$action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"`"$Node`" `"$entry`" start --config `"$Config`" >> `"$Log`" 2>&1`"" -WorkingDirectory $root
 $trigger = New-ScheduledTaskTrigger -AtStartup
 $settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
   -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -StartWhenAvailable
@@ -57,11 +61,11 @@ if ($PSCmdlet.ShouldProcess($name, "Register scheduled task running as $User")) 
   $cred = Get-Credential -UserName $User -Message "Password for $User (used by Task Scheduler to run Forge Dojo)"
   Register-ScheduledTask -TaskPath $folder -TaskName $name -Action $action -Trigger $trigger -Settings $settings `
     -User $User -Password $cred.GetNetworkCredential().Password -RunLevel Limited -Force | Out-Null
-  Write-Host "Registered $folder$name as $User"
+  Write-Host "Registered $folder$name as $User (log: $Log)"
 }
 
 Write-Host ''
 Write-Host 'Next steps (not done by this script):'
-Write-Host '  1. Start the task (or restart the server): Start-ScheduledTask -TaskPath \ForgeDojo\ -TaskName "Forge Dojo"'
+Write-Host "  1. Start the task (or restart the server): Start-ScheduledTask -TaskPath $folder -TaskName `"$name`""
 Write-Host '  2. Ask your network team for an inbound rule on the port, limited to the office subnet.'
 Write-Host '  3. Sign in with an account listed in auth.admins and check the Admin page (AI status, caps).'

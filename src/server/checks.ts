@@ -25,6 +25,26 @@ export function hasJson(text: string): boolean {
   });
 }
 
+const words = (s: string): string[] =>
+  s
+    .toLowerCase()
+    .replace(/[*_`#>~]/g, ' ')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+const trigrams = (w: string[]): string[] => w.slice(2).map((_, i) => `${w[i]} ${w[i + 1]} ${w[i + 2]}`);
+
+/** Share (0–1) of the prompt's three-word sequences that also appear in the source text. */
+export function copiedShare(prompt: string, source: string): number {
+  const p = trigrams(words(prompt));
+  if (p.length < 5) return 0;
+  const s = new Set(trigrams(words(source)));
+  return p.filter((t) => s.has(t)).length / p.length;
+}
+
+/** Most of the prompt is the mission text pasted: the learner has to write the prompt themselves. A short restatement in their own words stays below this. */
+export const COPIED_SHARE = 0.6;
+
 export function evaluate(ex: Exercise, s: Sources): CheckResult[] {
   return (ex.checks ?? []).map((c) => {
     const text = c.on === 'files' ? (s.files ?? []).join('\n') : c.on === 'bridge' ? (s.bridge ?? []).join('\n') : String(s[c.on] ?? '');
